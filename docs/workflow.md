@@ -1,5 +1,3 @@
-# Session 11 workflow wire diagram
+# Workflow diagram
 
-`A` = atomic protocol, `D` = disposable component, `G` = glue. The model steps use synthetic replies by default; an optional local backend uses the same boundaries.
-
-The current wire diagram is in the README under [How it works](../README.md#how-it-works). It follows the class wire diagram standard and is drawn from `WORKFLOW.md`.
+See [How it works](../README.md#how-it-works) for the current Mermaid diagram and [WORKFLOW.md](../WORKFLOW.md) for the component calls, failure handling and acceptance checks.

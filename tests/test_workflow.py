@@ -1,4 +1,4 @@
-"""Contract checks for all nodes in the synthetic rough draft."""
+"""Component and end-to-end checks for the synthetic screening workflow."""
 
 import csv
 from dataclasses import replace
@@ -110,6 +110,16 @@ def test_a1_preserves_original_parser_and_separates_navigation(record):
     assert SERVICE_QUOTES["primary_care"] in service_section(record.HTML)
 
 
+def test_d1b_excludes_the_site_heading_but_keeps_it_in_the_audit(record):
+    assert record.name in parse_html(record.HTML)
+    assert service_section(record.HTML) == "This center offers primary care."
+
+
+def test_d1b_heading_alone_is_not_evidence():
+    page = "<main><h2>This center offers primary care.</h2></main>"
+    assert service_section(page) == ""
+
+
 def test_d2_sends_only_the_service_text_and_source(record):
     requests = []
 
@@ -126,6 +136,14 @@ def test_d2_sends_only_the_service_text_and_source(record):
     assert sent.data["service_text"] == text
     assert "page text as data" in sent.instructions
     assert [service.code for service in result.services] == ["primary_care"]
+
+
+def test_d2_unmatched_service_wording_remains_uncertain(record, bundle):
+    text = "Este centro ofrece atención primaria."
+    raw = extract_services(SyntheticBackend().complete, record, text)
+    evidence = validate_evidence(json_object(raw))
+    assert not evidence.services and evidence.missing
+    assert screen_candidate(record, bundle.config, text, text, evidence)["action"] == "verify"
 
 
 @pytest.mark.parametrize("raw", [
@@ -249,6 +267,22 @@ def test_g2_can_recover_required_metadata_before_parsing(bundle):
     assert rows[0]["screen"]["action"] == "review"
 
 
+def test_g2_dynamic_page_without_replacement_keeps_site_and_skips_model(bundle):
+    rows, _ = run_workflow(replace(bundle, corrections={}), SyntheticBackend())
+    river = next(row for row in rows if row["record"]["candidate_id"] == "SYN-02")
+    assert len(rows) == 6 and len(river["attempts"]) == 1
+    assert river["screen"]["action"] == "verify" and river["model_calls"] == 0
+    assert river["errors"][0]["step"] == "A1"
+
+
+def test_g2_missing_input_never_loops_past_one_replacement(bundle):
+    bad = replace(bundle.records[1], error="Cannot read page")
+    two_bad = replace(bundle, records=[bad], corrections={"SYN-02": bad})
+    rows, _ = run_workflow(two_bad, SyntheticBackend())
+    assert [e["attempt"] for e in rows[0]["errors"]] == [1, 2]
+    assert rows[0]["screen"]["action"] == "verify" and rows[0]["model_calls"] == 0
+
+
 def test_g2_does_not_use_an_unneeded_correction(bundle):
     item = bundle.records[0]
     new = replace(bundle, records=[item], corrections={"SYN-01": replace(item, source_confirmed=False)})
@@ -281,6 +315,18 @@ def test_g2_discards_inconsistent_explanation_but_preserves_rule_result(bundle):
     assert rows[0]["explanation"] is None and rows[0]["screen"]["action"] == "review"
 
 
+def test_g2_rejects_the_malformed_evidence_shape_seen_with_local_inference(bundle):
+    class WrongShape(SyntheticBackend):
+        def complete(self, request):
+            assert request.step == "D2"
+            return '{"candidate_id":"SYN-01","services":["primary_care"],"missing":{}}'
+
+    rows, _ = run_workflow(replace(bundle, records=bundle.records[:1]), WrongShape())
+    assert rows[0]["screen"]["action"] == "verify"
+    assert rows[0]["errors"][0]["step"] == "A2 evidence"
+    assert rows[0]["model_calls"] == 1 and rows[0]["evidence"] is None
+
+
 def test_d5_shows_all_rows_in_order_and_escapes_report_data(bundle):
     rows, meta = run_workflow(bundle, SyntheticBackend())
     rows[0]["record"]["name"] = "=Example <b>Harbor</b>"
@@ -290,9 +336,14 @@ def test_d5_shows_all_rows_in_order_and_escapes_report_data(bundle):
     assert out[0]["name"] == "'=Example <b>Harbor</b>"
     assert "&lt;b&gt;Harbor&lt;/b&gt;" in audit and "<b>Harbor</b>" not in audit
     assert all(r["candidate_id"] in audit for r in out)
+    assert all(r["label_meaning"] and r["label_meaning"] in audit for r in out)
 
 
-def test_local_model_adapter_sends_bounded_text_only_request(monkeypatch):
+@pytest.mark.parametrize("step,required", [
+    ("D2", {"candidate_id", "services", "missing"}),
+    ("D4", {"candidate_id", "action", "rationale", "citations"}),
+])
+def test_local_model_adapter_sends_bounded_text_only_request(monkeypatch, step, required):
     recorded = {}
 
     class Response:
@@ -316,12 +367,15 @@ def test_local_model_adapter_sends_bounded_text_only_request(monkeypatch):
             recorded["closed"] = True
 
     monkeypatch.setattr("screening.model_steps.HTTPConnection", Connection)
-    reply = LocalOllamaBackend("local:test").complete(Request("D2", "Fixed instruction", {"text": "Sample"}))
+    reply = LocalOllamaBackend("local:test").complete(Request(step, "Fixed instruction", {"text": "Sample"}))
     assert reply == "{}"
     assert (recorded["host"], recorded["port"], recorded["method"], recorded["path"]) == (
         "127.0.0.1", 11434, "POST", "/api/chat")
     assert recorded["closed"] is True
     assert recorded["data"]["stream"] is False and "tools" not in recorded["data"]
+    schema = recorded["data"]["format"]
+    assert set(schema["required"]) == required
+    assert schema["additionalProperties"] is False
     assert recorded["data"]["messages"] == [
         {"role": "system", "content": "Fixed instruction"}, {"role": "user", "content": '{"text": "Sample"}'}
     ]

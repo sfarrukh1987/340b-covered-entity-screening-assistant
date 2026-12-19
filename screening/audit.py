@@ -7,9 +7,15 @@ import json
 
 from .contracts import Evidence, Explanation
 
-ACTION_ORDER = {"review": 0, "verify": 1, "hold": 2}
+LABEL_MEANINGS = {
+    "review": "Check the supporting sources.",
+    "verify": "Resolve missing, stale or unverified evidence.",
+    "hold": "Check the location mismatch or inactive registration.",
+}
+ACTION_ORDER = {label: i for i, label in enumerate(LABEL_MEANINGS)}
+LABEL_KEY = " ".join(f"{label}: {meaning}" for label, meaning in LABEL_MEANINGS.items())
 CSV_FIELDS = ("candidate_id", "name", "city", "ZIP", "source_url", "action",
-              "reasons", "explanation", "attempts", "model_calls", "error_steps")
+              "reasons", "explanation", "attempts", "model_calls", "error_steps", "label_meaning")
 
 
 def check_explanation(explanation: Explanation, screen: dict, evidence: Evidence) -> None:
@@ -45,7 +51,8 @@ def render_reports(rows: list[dict], metadata: dict) -> tuple[str, str]:
         sheet = {key: record[key] for key in ("candidate_id", "name", "city", "ZIP", "source_url")}
         sheet.update(action=screen["action"], reasons=description, explanation=explanation,
                      attempts=len(row["attempts"]), model_calls=row["model_calls"],
-                     error_steps="; ".join(e["step"] for e in row["errors"]))
+                     error_steps="; ".join(e["step"] for e in row["errors"]),
+                     label_meaning=LABEL_MEANINGS[screen["action"]])
         writer.writerow({key: _sheet(val) for key, val in sheet.items()})
         details = html.escape(json.dumps(row, indent=2, ensure_ascii=False))
         heading = html.escape(f'{record["candidate_id"]}: {record["name"]} — {screen["action"]}')
@@ -67,6 +74,7 @@ def render_reports(rows: list[dict], metadata: dict) -> tuple[str, str]:
         '<p>Course demonstration. These research labels do not determine eligibility or contracting. '
         'A person must check the original sources before any action.</p>'
         f'<p>{len(rows)} candidates ({summary}).</p>'
+        f'<p>{html.escape(LABEL_KEY)}</p>'
         f'<details><summary>Run metadata</summary><pre>{meta}</pre></details>'
         + "".join(entries) + "</body></html>\n"
     )

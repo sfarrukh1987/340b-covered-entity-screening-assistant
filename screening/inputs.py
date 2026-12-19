@@ -67,7 +67,7 @@ def load_config(text: str) -> Config:
     if set(config) != {"synthetic", "location", "max_candidates", "as_of"}:
         raise ValueError("Use the four documented configuration fields.")
     if config["synthetic"] is not True:
-        raise ValueError("This rough draft only accepts synthetic bundles.")
+        raise ValueError("This demonstration only accepts synthetic bundles.")
     loc, limit, reference = config["location"], config["max_candidates"], config["as_of"]
     if not isinstance(loc, str) or not (CITY.fullmatch(loc) or ZIP.fullmatch(loc)):
         raise ValueError("Location must be a city name or a five-digit ZIP.")

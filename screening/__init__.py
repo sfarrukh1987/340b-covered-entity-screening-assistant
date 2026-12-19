@@ -1,1 +1,1 @@
-"""Synthetic 340B covered entity screening rough draft."""
+"""340B Covered Entity Screening Assistant: a synthetic research demonstration."""

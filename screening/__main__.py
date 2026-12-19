@@ -5,13 +5,14 @@ import csv
 from pathlib import Path
 import sys
 
+from .audit import LABEL_KEY
 from .inputs import load_bundle
 from .model_steps import LocalOllamaBackend, SyntheticBackend
 from .workflow import run_workflow, write_reports
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Run the synthetic 340B screening rough draft.")
+    parser = argparse.ArgumentParser(description="Run the 340B screening demo on synthetic files only.")
     parser.add_argument("--input-dir", type=Path, default=Path("fixtures/synthetic"))
     parser.add_argument("--out-dir", type=Path, default=Path("outputs"))
     parser.add_argument("--ollama-model", help="Opt in to a preinstalled local model for synthetic inputs.")
@@ -29,6 +30,7 @@ def main(argv: list[str] | None = None) -> int:
         for label in ("review", "verify", "hold")
     )
     print(f"Synthetic run: {len(rows)} candidates | {counts}")
+    print(LABEL_KEY)
     print(f"Reports: {args.out_dir / 'audit.html'} and {args.out_dir / 'shortlist.csv'}")
     return 0
 
